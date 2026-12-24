@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ظلال أوغاريت - العالم السفلي</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #07050c; font-family: 'Segoe UI', Tahoma, sans-serif; user-select: none; }
+        #storyScreen, #endScreen {
+            position: absolute; inset: 0; background: radial-gradient(circle, #1a0f2e 0%, #050308 100%);
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            color: #e2d8f0; text-align: center; padding: 30px; z-index: 10;
+        }
+        #endScreen { display: none; }
+        h1 { color: #00ffaa; font-size: 36px; text-shadow: 0 0 15px rgba(0,255,170,0.5); margin-bottom: 10px; }
+        p.lore { max-width: 650px; font-size: 18px; line-height: 1.8; color: #cbbde2; margin-bottom: 30px; }
+        button {
+            padding: 14px 36px; font-size: 18px; font-weight: bold; background: #00ffaa;
+            color: #07050c; border: none; border-radius: 6px; cursor: pointer;
+            box-shadow: 0 0 20px rgba(0,255,170,0.4); transition: 0.2s;
+        }
+        button:hover { background: #fff; transform: scale(1.05); }
+        #hud {
+            position: absolute; top: 15px; right: 20px; color: #fff; font-size: 16px;
+            background: rgba(10, 8, 20, 0.75); padding: 15px 20px; border-radius: 10px;
+            border: 1px solid #3a2a5d; pointer-events: none; line-height: 1.7;
+        }
+        .bar-wrap { width: 180px; height: 10px; background: #222; border-radius: 5px; overflow: hidden; margin-top: 4px; }
+        #hpBar { width: 100%; height: 100%; background: #00ffaa; transition: 0.2s; }
+        #msg {
+            position: absolute; bottom: 60px; width: 100%; text-align: center;
+            color: #ffdd66; font-size: 20px; font-weight: bold; text-shadow: 0 2px 10px #000;
+            pointer-events: none;
+        }
+        #controls {
+            position: absolute; bottom: 15px; width: 100%; text-align: center;
+            color: rgba(255,255,255,0.6); font-size: 13px; pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- شاشة القصة -->
+    <div id="storyScreen">
+        <h1>ظلال أوغاريت</h1>
+        <p class="lore">
+            في أزقة أوغاريت القديمة، وُلدتَ مشوّهاً فنبذتك عائلتك وأغلقت دونك الأبواب...<br>
+            تجرّعتَ قارورة السمّ لإنهاء عذابك، لكن السمّ أيقظ في عروقك سحراً غامضاً وفتح تحت قدميك بوابة نحو <b>العالم السفلي</b>.<br>
+            الآن، قاتل حراس الظلام، وفكّ رموز الألواح الأوغاريتية الثلاثة لتفتح بوابة الصعود نحو السطح!
+        </p>
+        <button onclick="startGame()">ادخل العالم السفلي</button>
+    </div>
+
+    <!-- شاشة النهاية -->
+    <div id="endScreen">
+        <h1 style="color: #ffd700;">فُتحت بوابة السطح!</h1>
+        <p class="lore">لقد هزمت حراس الأعماق وفككت أسرار أوغاريت السفلية، وأصبحت جاهزاً للصعود بقوتك الجديدة.</p>
+        <button onclick="location.reload()">إعادة المرحلة</button>
+    </div>
+
+    <!-- واجهة اللعب -->
+    <div id="hud">
+        <div>طاقة الحياة: <span id="hpText">100</span>%</div>
+        <div class="bar-wrap"><div id="hpBar"></div></div>
+        <div style="margin-top:8px;">الألواح الأوغاريتية المفعّلة: <span id="runeCount" style="color:#00ffaa;">0</span> / 3</div>
+        <div>حراس الظلام المتبقون: <span id="enemyCount" style="color:#ff4477;">4</span></div>
+    </div>
+
+    <div id="msg"></div>
+    <div id="controls">التحرك: W A S D أو الأسهم | إطلاق سحر السم: Space أو النقر | تفعيل اللوح الأوغاريتي: E</div>
+
+    <script src="https://cloudflare.com"></script>
+    <script>
+        let scene, camera, renderer, player, portal;
+        let keys = {}, bullets = [], enemies = [], runes = [], pillars = [];
+        let hp = 100, activatedRunes = 0, gameStarted = false, gameEnded = false;
+        let playerAngle = 0;
+
+        function startGame() {
+            document.getElementById('storyScreen').style.display = 'none';
+            gameStarted = true;
+            showMsg("اقترب من المسلات المضيئة واضغط [E] لتفعيلها بعد تطهير المكان!");
+        }
+
+        function showMsg(text) {
+            const el = document.getElementById('msg');
+            el.innerText = text;
+            setTimeout(() => { if(el.innerText === text) el.innerText = ""; }, 4000);
+        }
+
+        function init() {
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x0b0714, 0.028);
+
+            camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 120);
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.body.appendChild(renderer.domElement);
+
+            // إضاءة العالم السفلي
+            scene.add(new THREE.AmbientLight(0x4a3b6b, 0.8));
+            const pLight = new THREE.PointLight(0x00ffaa, 1.5, 25);
+            pLight.position.set(0, 5, 0);
+            scene.add(pLight);
+
+            // أرضية حجرية أثرية
+            const floorGeo = new THREE.PlaneGeometry(70, 70);
+            const floorMat = new THREE.MeshStandardMaterial({ color: 0x191524, roughness: 0.9 });
+            const floor = new THREE.Mesh(floorGeo, floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            scene.add(floor);
+
+            const grid = new THREE.GridHelper(70, 35, 0x2e2347, 0x1f1830);
+            grid.position.y = 0.01;
+            scene.add(grid);
+
+            // بناء أعمدة أوغاريتية محيطة
+            const pillarGeo = new THREE.CylinderGeometry(0.7, 0.9, 8, 8);
+            const pillarMat = new THREE.MeshStandardMaterial({ color: 0x3b324a, roughness: 0.8 });
+            for (let i = -24; i <= 24; i += 12) {
+                [-24, 24].forEach(z => {
+                    createPillar(i, z, pillarGeo, pillarMat);
+                    createPillar(z, i, pillarGeo, pillarMat);
+                });
+            }
+
+            // شخصية اللاعب (موشح بهالة السم السحرية)
+            const playerGroup = new THREE.Group();
+            const body = new THREE.Mesh(
+                new THREE.ConeGeometry(0.6, 1.8, 6),
+                new THREE.MeshStandardMaterial({ color: 0x1c1529, emissive: 0x004433 })
+            );
+            body.position.y = 0.9;
+            const head = new THREE.Mesh(
+                new THREE.SphereGeometry(0.35, 12, 12),
+                new THREE.MeshStandardMaterial({ color: 0x00ffaa, emissive: 0x00aa66 })
+            );
+            head.position.y = 1.9;
+            playerGroup.add(body, head);
+            player = playerGroup;
+            scene.add(player);
+
+            // 3 مسلات ألغاز أوغاريتية (ألواح مسمارية)
+            const runePositions = [[-14, -14], [14, -14], [0, 16]];
+            runePositions.forEach((pos, idx) => {
+                const mesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(1.4, 2.8, 0.5),
+                    new THREE.MeshStandardMaterial({ color: 0x554477, emissive: 0x221144 })
+                );
+                mesh.position.set(pos[0], 1.4, pos[1]);
+                scene.add(mesh);
+                runes.push({ mesh, active: false, id: idx + 1 });
+            });
+
+            // بوابة الصعود للسطح (مغلقة في البداية)
+            portal = new THREE.Mesh(
+                new THREE.TorusGeometry(2.2, 0.25, 12, 32),
+                new THREE.MeshStandardMaterial({ color: 0x333333, emissive: 0x111111 })
+            );
+            portal.position.set(0, 2.5, -21);
+            scene.add(portal);
+
+            // توليد 4 حراس ظلام
+            const enemyPos = [[-10, -10], [10, -10], [-12, 12], [12, 12]];
+            enemyPos.forEach(pos => spawnEnemy(pos[0], pos[1]));
+
+            // أحداث التحكم
+            window.addEventListener('keydown', e => {
+                keys[e.key.toLowerCase()] = true;
+                if (e.code === 'Space' && gameStarted) shootMagic();
+                if (e.key.toLowerCase() === 'e' && gameStarted) interactRune();
+            });
+            window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+            window.addEventListener('mousedown', () => { if (gameStarted) shootMagic(); });
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            animate();
+        }
+
+        function createPillar(x, z, geo, mat) {
+            const p = new THREE.Mesh(geo, mat);
+            p.position.set(x, 4, z);
+            scene.add(p);
+            pillars.push(p);
+        }
+
+        function spawnEnemy(x, z) {
+            const mesh = new THREE.Mesh(
+                new THREE.OctahedronGeometry(0.9, 0),
+                new THREE.MeshStandardMaterial({ color: 0xff2255, emissive: 0x550011 })
+            );
+            mesh.position.set(x, 1.2, z);
+            scene.add(mesh);
+            enemies.push({ mesh, hp: 3 });
+        }
+
+        function shootMagic() {
+            if (gameEnded) return;
+            const orb = new THREE.Mesh(
+                new THREE.SphereGeometry(0.25, 8, 8),
+                new THREE.MeshBasicMaterial({ color: 0x00ffaa })
+            );
+            orb.position.copy(player.position);
+            orb.position.y = 1.2;
+            const dir = new THREE.Vector3(Math.sin(playerAngle), 0, Math.cos(playerAngle));
+            scene.add(orb);
+            bullets.push({ mesh: orb, dir, life: 60 });
+        }
+
+        function interactRune() {
+            runes.forEach(r => {
+                if (!r.active && player.position.distanceTo(r.mesh.position) < 3.5) {
+                    r.active = true;
+                    r.mesh.material.color.setHex(0x00ffaa);
+                    r.mesh.material.emissive.setHex(0x00aa66);
+                    activatedRunes++;
+                    document.getElementById('runeCount').innerText = activatedRunes;
+                    showMsg(`تم فك رموز اللوح الأوغاريتي (${activatedRunes}/3)!`);
+                    checkPortalUnlock();
+                }
+            });
+        }
+
+        function checkPortalUnlock() {
+            if (activatedRunes === 3 && enemies.length === 0) {
+                portal.material.color.setHex(0xffd700);
+                portal.material.emissive.setHex(0xffaa00);
+                showMsg("توهجت بوابة الصعود في الشمال! اتجه إليها للصعود للسطح!");
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            if (!gameStarted || gameEnded) {
+                renderer.render(scene, camera);
+                return;
+            }
+
+            // حركة اللاعب
+            let moveX = 0, moveZ = 0;
+            if (keys['w'] || keys['arrowup']) moveZ -= 1;
+            if (keys['s'] || keys['arrowdown']) moveZ += 1;
+            if (keys['a'] || keys['arrowleft']) moveX -= 1;
+            if (keys['d'] || keys['arrowright']) moveX += 1;
+
+            if (moveX !== 0 || moveZ !== 0) {
+                playerAngle = Math.atan2(moveX, moveZ);
+                player.rotation.y = playerAngle;
+                const nextX = player.position.x + Math.sin(playerAngle) * 0.16;
+                const nextZ = player.position.z + Math.cos(playerAngle) * 0.16;
+                if (Math.abs(nextX) < 22 && Math.abs(nextZ) < 22) {
+                    player.position.x = nextX;
+                    player.position.z = nextZ;
+                }
+            }
+
+            // الكاميرا تتبع اللاعب
+            camera.position.lerp(new THREE.Vector3(player.position.x, player.position.y + 8, player.position.z + 10), 0.1);
+            camera.lookAt(player.position.x, player.position.y + 1, player.position.z);
+
+            // تحديث قذائف السحر
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                let b = bullets[i];
+                b.mesh.position.addScaledVector(b.dir, 0.45);
+                b.life--;
+
+                for (let j = enemies.length - 1; j >= 0; j--) {
+                    let e = enemies[j];
+                    if (b.mesh.position.distanceTo(e.mesh.position) < 1.2) {
+                        e.hp--;
+                        b.life = 0;
+                        if (e.hp <= 0) {
+                            scene.remove(e.mesh);
+                            enemies.splice(j, 1);
+                            document.getElementById('enemyCount').innerText = enemies.length;
+                            checkPortalUnlock();
+                        }
+                    }
+                }
+
+                if (b.life <= 0) {
+                    scene.remove(b.mesh);
+                    bullets.splice(i, 1);
+                }
+            }
+
+            // حركة الأعداء ومهاجمة اللاعب
+            enemies.forEach(e => {
+                e.mesh.rotation.y += 0.04;
+                const dist = e.mesh.position.distanceTo(player.position);
+                if (dist < 14 && dist > 1.2) {
+                    const dir = new THREE.Vector3().subVectors(player.position, e.mesh.position).normalize();
+                    e.mesh.position.addScaledVector(dir, 0.065);
+                } else if (dist <= 1.2) {
+                    hp -= 0.4;
+                    document.getElementById('hpText').innerText = Math.max(0, Math.floor(hp));
+                    document.getElementById('hpBar').style.width = Math.max(0, hp) + '%';
+                    if (hp <= 0) {
+                        alert("لقد سقطت في أعماق العالم السفلي...");
+                        location.reload();
+                    }
+                }
+            });
+
+            // دوران البوابة وفحص الفوز
+            portal.rotation.z += 0.02;
+            if (activatedRunes === 3 && enemies.length === 0 && player.position.distanceTo(portal.position) < 3) {
+                gameEnded = true;
+                document.getElementById('endScreen').style.display = 'flex';
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        init();
+    </script>
+</body>
+</html>
