@@ -40,7 +40,6 @@
 </head>
 <body>
 
-    <!-- شاشة القصة -->
     <div id="storyScreen">
         <h1>ظلال أوغاريت</h1>
         <p class="lore">
@@ -51,14 +50,12 @@
         <button onclick="startGame()">ادخل العالم السفلي</button>
     </div>
 
-    <!-- شاشة النهاية -->
     <div id="endScreen">
         <h1 style="color: #ffd700;">فُتحت بوابة السطح!</h1>
         <p class="lore">لقد هزمت حراس الأعماق وفككت أسرار أوغاريت السفلية، وأصبحت جاهزاً للصعود بقوتك الجديدة.</p>
         <button onclick="location.reload()">إعادة المرحلة</button>
     </div>
 
-    <!-- واجهة اللعب -->
     <div id="hud">
         <div>طاقة الحياة: <span id="hpText">100</span>%</div>
         <div class="bar-wrap"><div id="hpBar"></div></div>
@@ -97,13 +94,11 @@
             renderer.setSize(window.innerWidth, window.innerHeight);
             document.body.appendChild(renderer.domElement);
 
-            // إضاءة العالم السفلي
             scene.add(new THREE.AmbientLight(0x4a3b6b, 0.8));
             const pLight = new THREE.PointLight(0x00ffaa, 1.5, 25);
             pLight.position.set(0, 5, 0);
             scene.add(pLight);
 
-            // أرضية حجرية أثرية
             const floorGeo = new THREE.PlaneGeometry(70, 70);
             const floorMat = new THREE.MeshStandardMaterial({ color: 0x191524, roughness: 0.9 });
             const floor = new THREE.Mesh(floorGeo, floorMat);
@@ -114,7 +109,6 @@
             grid.position.y = 0.01;
             scene.add(grid);
 
-            // بناء أعمدة أوغاريتية محيطة
             const pillarGeo = new THREE.CylinderGeometry(0.7, 0.9, 8, 8);
             const pillarMat = new THREE.MeshStandardMaterial({ color: 0x3b324a, roughness: 0.8 });
             for (let i = -24; i <= 24; i += 12) {
@@ -124,7 +118,6 @@
                 });
             }
 
-            // شخصية اللاعب (موشح بهالة السم السحرية)
             const playerGroup = new THREE.Group();
             const body = new THREE.Mesh(
                 new THREE.ConeGeometry(0.6, 1.8, 6),
@@ -140,7 +133,6 @@
             player = playerGroup;
             scene.add(player);
 
-            // 3 مسلات ألغاز أوغاريتية (ألواح مسمارية)
             const runePositions = [[-14, -14], [14, -14], [0, 16]];
             runePositions.forEach((pos, idx) => {
                 const mesh = new THREE.Mesh(
@@ -152,7 +144,6 @@
                 runes.push({ mesh, active: false, id: idx + 1 });
             });
 
-            // بوابة الصعود للسطح (مغلقة في البداية)
             portal = new THREE.Mesh(
                 new THREE.TorusGeometry(2.2, 0.25, 12, 32),
                 new THREE.MeshStandardMaterial({ color: 0x333333, emissive: 0x111111 })
@@ -160,11 +151,9 @@
             portal.position.set(0, 2.5, -21);
             scene.add(portal);
 
-            // توليد 4 حراس ظلام
             const enemyPos = [[-10, -10], [10, -10], [-12, 12], [12, 12]];
             enemyPos.forEach(pos => spawnEnemy(pos[0], pos[1]));
 
-            // أحداث التحكم
             window.addEventListener('keydown', e => {
                 keys[e.key.toLowerCase()] = true;
                 if (e.code === 'Space' && gameStarted) shootMagic();
@@ -240,7 +229,6 @@
                 return;
             }
 
-            // حركة اللاعب
             let moveX = 0, moveZ = 0;
             if (keys['w'] || keys['arrowup']) moveZ -= 1;
             if (keys['s'] || keys['arrowdown']) moveZ += 1;
@@ -258,11 +246,9 @@
                 }
             }
 
-            // الكاميرا تتبع اللاعب
             camera.position.lerp(new THREE.Vector3(player.position.x, player.position.y + 8, player.position.z + 10), 0.1);
             camera.lookAt(player.position.x, player.position.y + 1, player.position.z);
 
-            // تحديث قذائف السحر
             for (let i = bullets.length - 1; i >= 0; i--) {
                 let b = bullets[i];
                 b.mesh.position.addScaledVector(b.dir, 0.45);
@@ -288,7 +274,6 @@
                 }
             }
 
-            // حركة الأعداء ومهاجمة اللاعب
             enemies.forEach(e => {
                 e.mesh.rotation.y += 0.04;
                 const dist = e.mesh.position.distanceTo(player.position);
@@ -306,7 +291,6 @@
                 }
             });
 
-            // دوران البوابة وفحص الفوز
             portal.rotation.z += 0.02;
             if (activatedRunes === 3 && enemies.length === 0 && player.position.distanceTo(portal.position) < 3) {
                 gameEnded = true;
