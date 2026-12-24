@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ظلال أوغاريت - العالم السفلي</title>
     <style>
-        body { margin: 0; overflow: hidden; background: #07050c; font-family: 'Segoe UI', Tahoma, sans-serif; user-select: none; }
+        body { margin: 0; overflow: hidden; background: #07050c; font-family: Tahoma, sans-serif; user-select: none; }
+        canvas { display: block; }
         #storyScreen, #endScreen {
             position: absolute; inset: 0; background: radial-gradient(circle, #1a0f2e 0%, #050308 100%);
             display: flex; flex-direction: column; justify-content: center; align-items: center;
@@ -22,7 +23,7 @@
         button:hover { background: #fff; transform: scale(1.05); }
         #hud {
             position: absolute; top: 15px; right: 20px; color: #fff; font-size: 16px;
-            background: rgba(10, 8, 20, 0.75); padding: 15px 20px; border-radius: 10px;
+            background: rgba(10, 8, 20, 0.8); padding: 15px 20px; border-radius: 10px;
             border: 1px solid #3a2a5d; pointer-events: none; line-height: 1.7;
         }
         .bar-wrap { width: 180px; height: 10px; background: #222; border-radius: 5px; overflow: hidden; margin-top: 4px; }
@@ -66,12 +67,47 @@
     <div id="msg"></div>
     <div id="controls">التحرك: W A S D أو الأسهم | إطلاق سحر السم: Space أو النقر | تفعيل اللوح الأوغاريتي: E</div>
 
-    <script src="https://cloudflare.com"></script>
+    <canvas id="gameCanvas"></canvas>
+
     <script>
-        let scene, camera, renderer, player, portal;
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        let W, H;
+
+        function resize() {
+            W = canvas.width = window.innerWidth;
+            H = canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
         let keys = {}, bullets = [], enemies = [], runes = [], pillars = [];
         let hp = 100, activatedRunes = 0, gameStarted = false, gameEnded = false;
-        let playerAngle = 0;
+        let player = { x: 0, z: 0, angle: 0 };
+        let portal = { x: 0, z: -22 };
+
+        // بناء أعمدة أوغاريت
+        for (let i = -24; i <= 24; i += 12) {
+            [-24, 24].forEach(z => {
+                pillars.push({ x: i, z: z });
+                pillars.push({ x: z, z: i });
+            });
+        }
+
+        // الألواح المسمارية الثلاثة
+        runes = [
+            { x: -14, z: -12, active: false },
+            { x: 14, z: -12, active: false },
+            { x: 0, z: 15, active: false }
+        ];
+
+        // حراس الظلام
+        enemies = [
+            { x: -10, z: -8, hp: 3 },
+            { x: 10, z: -8, hp: 3 },
+            { x: -12, z: 12, hp: 3 },
+            { x: 12, z: 12, hp: 3 }
+        ];
 
         function startGame() {
             document.getElementById('storyScreen').style.display = 'none';
@@ -82,130 +118,39 @@
         function showMsg(text) {
             const el = document.getElementById('msg');
             el.innerText = text;
-            setTimeout(() => { if(el.innerText === text) el.innerText = ""; }, 4000);
+            setTimeout(() => { if (el.innerText === text) el.innerText = ""; }, 4000);
         }
 
-        function init() {
-            scene = new THREE.Scene();
-            scene.fog = new THREE.FogExp2(0x0b0714, 0.028);
-
-            camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 120);
-            renderer = new THREE.WebGLRenderer({ antialias: true });
-            renderer.setSize(window.innerWidth, window.innerHeight);
-            document.body.appendChild(renderer.domElement);
-
-            scene.add(new THREE.AmbientLight(0x4a3b6b, 0.8));
-            const pLight = new THREE.PointLight(0x00ffaa, 1.5, 25);
-            pLight.position.set(0, 5, 0);
-            scene.add(pLight);
-
-            const floorGeo = new THREE.PlaneGeometry(70, 70);
-            const floorMat = new THREE.MeshStandardMaterial({ color: 0x191524, roughness: 0.9 });
-            const floor = new THREE.Mesh(floorGeo, floorMat);
-            floor.rotation.x = -Math.PI / 2;
-            scene.add(floor);
-
-            const grid = new THREE.GridHelper(70, 35, 0x2e2347, 0x1f1830);
-            grid.position.y = 0.01;
-            scene.add(grid);
-
-            const pillarGeo = new THREE.CylinderGeometry(0.7, 0.9, 8, 8);
-            const pillarMat = new THREE.MeshStandardMaterial({ color: 0x3b324a, roughness: 0.8 });
-            for (let i = -24; i <= 24; i += 12) {
-                [-24, 24].forEach(z => {
-                    createPillar(i, z, pillarGeo, pillarMat);
-                    createPillar(z, i, pillarGeo, pillarMat);
-                });
-            }
-
-            const playerGroup = new THREE.Group();
-            const body = new THREE.Mesh(
-                new THREE.ConeGeometry(0.6, 1.8, 6),
-                new THREE.MeshStandardMaterial({ color: 0x1c1529, emissive: 0x004433 })
-            );
-            body.position.y = 0.9;
-            const head = new THREE.Mesh(
-                new THREE.SphereGeometry(0.35, 12, 12),
-                new THREE.MeshStandardMaterial({ color: 0x00ffaa, emissive: 0x00aa66 })
-            );
-            head.position.y = 1.9;
-            playerGroup.add(body, head);
-            player = playerGroup;
-            scene.add(player);
-
-            const runePositions = [[-14, -14], [14, -14], [0, 16]];
-            runePositions.forEach((pos, idx) => {
-                const mesh = new THREE.Mesh(
-                    new THREE.BoxGeometry(1.4, 2.8, 0.5),
-                    new THREE.MeshStandardMaterial({ color: 0x554477, emissive: 0x221144 })
-                );
-                mesh.position.set(pos[0], 1.4, pos[1]);
-                scene.add(mesh);
-                runes.push({ mesh, active: false, id: idx + 1 });
-            });
-
-            portal = new THREE.Mesh(
-                new THREE.TorusGeometry(2.2, 0.25, 12, 32),
-                new THREE.MeshStandardMaterial({ color: 0x333333, emissive: 0x111111 })
-            );
-            portal.position.set(0, 2.5, -21);
-            scene.add(portal);
-
-            const enemyPos = [[-10, -10], [10, -10], [-12, 12], [12, 12]];
-            enemyPos.forEach(pos => spawnEnemy(pos[0], pos[1]));
-
-            window.addEventListener('keydown', e => {
-                keys[e.key.toLowerCase()] = true;
-                if (e.code === 'Space' && gameStarted) shootMagic();
-                if (e.key.toLowerCase() === 'e' && gameStarted) interactRune();
-            });
-            window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
-            window.addEventListener('mousedown', () => { if (gameStarted) shootMagic(); });
-            window.addEventListener('resize', () => {
-                camera.aspect = window.innerWidth / window.innerHeight;
-                camera.updateProjectionMatrix();
-                renderer.setSize(window.innerWidth, window.innerHeight);
-            });
-
-            animate();
-        }
-
-        function createPillar(x, z, geo, mat) {
-            const p = new THREE.Mesh(geo, mat);
-            p.position.set(x, 4, z);
-            scene.add(p);
-            pillars.push(p);
-        }
-
-        function spawnEnemy(x, z) {
-            const mesh = new THREE.Mesh(
-                new THREE.OctahedronGeometry(0.9, 0),
-                new THREE.MeshStandardMaterial({ color: 0xff2255, emissive: 0x550011 })
-            );
-            mesh.position.set(x, 1.2, z);
-            scene.add(mesh);
-            enemies.push({ mesh, hp: 3 });
-        }
+        window.addEventListener('keydown', e => {
+            keys[e.key.toLowerCase()] = true;
+            if (e.code === 'Space' && gameStarted) shootMagic();
+            if (e.key.toLowerCase() === 'e' && gameStarted) interactRune();
+        });
+        window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+        window.addEventListener('mousedown', (e) => {
+            if (!gameStarted || gameEnded) return;
+            const dx = e.clientX - W / 2;
+            const dz = e.clientY - H / 2;
+            player.angle = Math.atan2(dx, dz);
+            shootMagic();
+        });
 
         function shootMagic() {
             if (gameEnded) return;
-            const orb = new THREE.Mesh(
-                new THREE.SphereGeometry(0.25, 8, 8),
-                new THREE.MeshBasicMaterial({ color: 0x00ffaa })
-            );
-            orb.position.copy(player.position);
-            orb.position.y = 1.2;
-            const dir = new THREE.Vector3(Math.sin(playerAngle), 0, Math.cos(playerAngle));
-            scene.add(orb);
-            bullets.push({ mesh: orb, dir, life: 60 });
+            bullets.push({
+                x: player.x,
+                z: player.z,
+                vx: Math.sin(player.angle) * 0.55,
+                vz: Math.cos(player.angle) * 0.55,
+                life: 55
+            });
         }
 
         function interactRune() {
             runes.forEach(r => {
-                if (!r.active && player.position.distanceTo(r.mesh.position) < 3.5) {
+                const dist = Math.hypot(player.x - r.x, player.z - r.z);
+                if (!r.active && dist < 3.5) {
                     r.active = true;
-                    r.mesh.material.color.setHex(0x00ffaa);
-                    r.mesh.material.emissive.setHex(0x00aa66);
                     activatedRunes++;
                     document.getElementById('runeCount').innerText = activatedRunes;
                     showMsg(`تم فك رموز اللوح الأوغاريتي (${activatedRunes}/3)!`);
@@ -216,18 +161,61 @@
 
         function checkPortalUnlock() {
             if (activatedRunes === 3 && enemies.length === 0) {
-                portal.material.color.setHex(0xffd700);
-                portal.material.emissive.setHex(0xffaa00);
-                showMsg("توهجت بوابة الصعود في الشمال! اتجه إليها للصعود للسطح!");
+                showMsg("توهجت بوابة الصعود الذهبية في الشمال! اتجه إليها للصعود!");
             }
         }
 
-        function animate() {
-            requestAnimationFrame(animate);
-            if (!gameStarted || gameEnded) {
-                renderer.render(scene, camera);
-                return;
-            }
+        // دالة إسقاط ثلاثي الأبعاد (Pseudo-3D Isometric Perspective)
+        function project(x, y, z) {
+            const relX = x - player.x;
+            const relZ = z - player.z;
+            const scale = 28;
+            const screenX = W / 2 + relX * scale;
+            const screenY = H / 2 + relZ * scale * 0.72 - y * scale;
+            return { x: screenX, y: screenY, scale };
+        }
+
+        function drawCylinder3D(x, z, radius, height, colorTop, colorSide) {
+            const base = project(x, 0, z);
+            const top = project(x, height, z);
+            const rX = radius * base.scale;
+            const rY = radius * base.scale * 0.65;
+
+            ctx.fillStyle = colorSide;
+            ctx.beginPath();
+            ctx.ellipse(base.x, base.y, rX, rY, 0, 0, Math.PI);
+            ctx.lineTo(top.x - rX, top.y);
+            ctx.ellipse(top.x, top.y, rX, rY, 0, Math.PI, 0, true);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.fillStyle = colorTop;
+            ctx.beginPath();
+            ctx.ellipse(top.x, top.y, rX, rY, 0, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function drawBox3D(x, z, w, h, d, colorFront, colorTop) {
+            const b = project(x, 0, z);
+            const t = project(x, h, z);
+            const sw = w * b.scale;
+            const sd = d * b.scale * 0.65;
+
+            ctx.fillStyle = colorFront;
+            ctx.fillRect(t.x - sw / 2, t.y, sw, b.y - t.y);
+
+            ctx.fillStyle = colorTop;
+            ctx.beginPath();
+            ctx.moveTo(t.x - sw / 2, t.y);
+            ctx.lineTo(t.x + sw / 2, t.y);
+            ctx.lineTo(t.x + sw / 2, t.y - sd);
+            ctx.lineTo(t.x - sw / 2, t.y - sd);
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        function update() {
+            if (!gameStarted || gameEnded) return;
 
             let moveX = 0, moveZ = 0;
             if (keys['w'] || keys['arrowup']) moveZ -= 1;
@@ -236,51 +224,43 @@
             if (keys['d'] || keys['arrowright']) moveX += 1;
 
             if (moveX !== 0 || moveZ !== 0) {
-                playerAngle = Math.atan2(moveX, moveZ);
-                player.rotation.y = playerAngle;
-                const nextX = player.position.x + Math.sin(playerAngle) * 0.16;
-                const nextZ = player.position.z + Math.cos(playerAngle) * 0.16;
-                if (Math.abs(nextX) < 22 && Math.abs(nextZ) < 22) {
-                    player.position.x = nextX;
-                    player.position.z = nextZ;
+                player.angle = Math.atan2(moveX, moveZ);
+                const nx = player.x + Math.sin(player.angle) * 0.18;
+                const nz = player.z + Math.cos(player.angle) * 0.18;
+                if (Math.abs(nx) < 23 && Math.abs(nz) < 23) {
+                    player.x = nx;
+                    player.z = nz;
                 }
             }
 
-            camera.position.lerp(new THREE.Vector3(player.position.x, player.position.y + 8, player.position.z + 10), 0.1);
-            camera.lookAt(player.position.x, player.position.y + 1, player.position.z);
-
             for (let i = bullets.length - 1; i >= 0; i--) {
                 let b = bullets[i];
-                b.mesh.position.addScaledVector(b.dir, 0.45);
+                b.x += b.vx;
+                b.z += b.vz;
                 b.life--;
 
                 for (let j = enemies.length - 1; j >= 0; j--) {
                     let e = enemies[j];
-                    if (b.mesh.position.distanceTo(e.mesh.position) < 1.2) {
+                    if (Math.hypot(b.x - e.x, b.z - e.z) < 1.3) {
                         e.hp--;
                         b.life = 0;
                         if (e.hp <= 0) {
-                            scene.remove(e.mesh);
                             enemies.splice(j, 1);
                             document.getElementById('enemyCount').innerText = enemies.length;
                             checkPortalUnlock();
                         }
                     }
                 }
-
-                if (b.life <= 0) {
-                    scene.remove(b.mesh);
-                    bullets.splice(i, 1);
-                }
+                if (b.life <= 0) bullets.splice(i, 1);
             }
 
             enemies.forEach(e => {
-                e.mesh.rotation.y += 0.04;
-                const dist = e.mesh.position.distanceTo(player.position);
-                if (dist < 14 && dist > 1.2) {
-                    const dir = new THREE.Vector3().subVectors(player.position, e.mesh.position).normalize();
-                    e.mesh.position.addScaledVector(dir, 0.065);
-                } else if (dist <= 1.2) {
+                const dist = Math.hypot(player.x - e.x, player.z - e.z);
+                if (dist < 15 && dist > 1.1) {
+                    const ang = Math.atan2(player.x - e.x, player.z - e.z);
+                    e.x += Math.sin(ang) * 0.07;
+                    e.z += Math.cos(ang) * 0.07;
+                } else if (dist <= 1.1) {
                     hp -= 0.4;
                     document.getElementById('hpText').innerText = Math.max(0, Math.floor(hp));
                     document.getElementById('hpBar').style.width = Math.max(0, hp) + '%';
@@ -291,16 +271,74 @@
                 }
             });
 
-            portal.rotation.z += 0.02;
-            if (activatedRunes === 3 && enemies.length === 0 && player.position.distanceTo(portal.position) < 3) {
+            if (activatedRunes === 3 && enemies.length === 0 && Math.hypot(player.x - portal.x, player.z - portal.z) < 2.8) {
                 gameEnded = true;
                 document.getElementById('endScreen').style.display = 'flex';
             }
-
-            renderer.render(scene, camera);
         }
 
-        init();
+        function draw() {
+            ctx.fillStyle = '#090612';
+            ctx.fillRect(0, 0, W, H);
+
+            // رسم أرضية المعبد الشبكية
+            ctx.strokeStyle = '#1e1633';
+            ctx.lineWidth = 1;
+            for (let gx = -24; gx <= 24; gx += 3) {
+                const p1 = project(gx, 0, -24);
+                const p2 = project(gx, 0, 24);
+                ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+
+                const p3 = project(-24, 0, gx);
+                const p4 = project(24, 0, gx);
+                ctx.beginPath(); ctx.moveTo(p3.x, p3.y); ctx.lineTo(p4.x, p4.y); ctx.stroke();
+            }
+
+            // جمع كل المجسمات وترتيبها حسب العمق (Z-sorting) لظهور ثلاثي أبعاد واقعي
+            let renderList = [];
+
+            pillars.forEach(p => renderList.push({ type: 'pillar', x: p.x, z: p.z }));
+            runes.forEach(r => renderList.push({ type: 'rune', x: r.x, z: r.z, active: r.active }));
+            enemies.forEach(e => renderList.push({ type: 'enemy', x: e.x, z: e.z }));
+            bullets.forEach(b => renderList.push({ type: 'bullet', x: b.x, z: b.z }));
+            renderList.push({ type: 'portal', x: portal.x, z: portal.z });
+            renderList.push({ type: 'player', x: player.x, z: player.z });
+
+            renderList.sort((a, b) => a.z - b.z);
+
+            renderList.forEach(obj => {
+                if (obj.type === 'pillar') {
+                    drawCylinder3D(obj.x, obj.z, 0.8, 4.5, '#4d4163', '#2e253d');
+                } else if (obj.type === 'rune') {
+                    const cFront = obj.active ? '#00aa77' : '#4a3869';
+                    const cTop = obj.active ? '#00ffaa' : '#7359a1';
+                    drawBox3D(obj.x, obj.z, 1.4, 2.4, 0.6, cFront, cTop);
+                } else if (obj.type === 'enemy') {
+                    drawCylinder3D(obj.x, obj.z, 0.75, 1.8, '#ff4477', '#99002b');
+                } else if (obj.type === 'bullet') {
+                    const p = project(obj.x, 1.1, obj.z);
+                    ctx.fillStyle = '#00ffaa';
+                    ctx.shadowColor = '#00ffaa';
+                    ctx.shadowBlur = 15;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.shadowBlur = 0;
+                } else if (obj.type === 'portal') {
+                    const unlocked = (activatedRunes === 3 && enemies.length === 0);
+                    drawCylinder3D(obj.x, obj.z, 2.2, 0.3, unlocked ? '#ffd700' : '#2a2a35', unlocked ? '#b8860b' : '#181820');
+                } else if (obj.type === 'player') {
+                    drawCylinder3D(obj.x, obj.z, 0.65, 1.9, '#00ffaa', '#1c152e');
+                }
+            });
+        }
+
+        function loop() {
+            update();
+            draw();
+            requestAnimationFrame(loop);
+        }
+        loop();
     </script>
 </body>
 </html>
